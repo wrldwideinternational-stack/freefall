@@ -24,6 +24,7 @@ from ..act.focus import FrontApp, bring_to_front
 from ..act.mapping import Mapping
 from ..clock import ActionTiming, SessionClock
 from .. import draw
+from .navigate import NavGuard, nav_key
 from ..commands import (
     GUIDE_VERBS,
     MAX_LABEL_CHARS,
@@ -172,6 +173,9 @@ class BrainConfig:
     max_tokens: int = 600
     frames_per_turn: int = 1
     app_response_timeout_s: float = 1.5
+    nav_settle_quiet_s: float = 0.4
+    nav_settle_max_s: float = 4.0
+    nav_repeat_window_s: float = 10.0
     dry_run: bool = True
     verify_done: bool = True
     done_threshold: float = 0.5  # step_done below this: keep going, or report unverified
@@ -483,6 +487,9 @@ class Brain:
         self._last_dispatch_client_t: float | None = None  # the client's own clock (ack `at`)
         self._last_posted_client_t: float | None = None  # same, for _last_mutating_cmd only
         self._last_mutating_cmd: Command | None = None
+        self._nav_guard = NavGuard(self.cfg.nav_repeat_window_s)
+        self._navigated = False  # the last line sent opened something: settle until still
+        self._last_typed: str | None = None
         self._changes_at_mutation: int | None = None  # the ring's change count before that command
         self._seq_at_mutation: int | None = None  # the ring's newest frame seq before that command
         self._watchers: list[asyncio.Task] = []  # app-response clocks, outlive their turn
@@ -1344,6 +1351,25 @@ class Brain:
             self._log("repeat_skipped", line=cmd.raw)
             self._finish_timing(timing)
             return
+        if (key := nav_key(cmd, self._last_typed)) and (ago := self._nav_guard.check(key, self.clock.now())) is not None:
+            self._not_run(cmd)
+            if assessment is not None:
+                assessment.cancel()
+            if self._turn_actions and self._turn_actions[-1] == cmd.as_written:
+                self._turn_actions.pop()  # never ran: not a repeat of the last turn either
+            await self.gate.finalize(cmd, Verdict("deny", "already opened"))
+            timing.dispatched_t = self.clock.now()
+            timing.extra["verdict"] = "deny"
+            timing.extra["nav_repeat_skipped"] = True
+            self.confirmed.append(f"{cmd.as_written} (skipped: the same {key} ran {ago:.0f}s ago)")
+            self.feedback.append(
+                f"You already did {key!r} {ago:.0f}s ago; it is on screen or still loading. Do not open it again: "
+                "look at the screen and continue. Only if you really need another copy, write the same line again."
+            )
+            self.print(f"  SKIPPED {cmd.raw}: already opened {ago:.0f}s ago")
+            self._log("nav_repeat_skipped", line=cmd.raw, key=key, ago=round(ago, 2))
+            self._finish_timing(timing)
+            return
         self._showed = True
         if cmd.verb == "inspect":
             self._inspected = True
@@ -1482,6 +1508,11 @@ class Brain:
             # post time, seq and change count always describe that one line.
             self._last_dispatch_t = timing.dispatched_t
             self._last_dispatch_client_t = res.posted_client_t
+            key = nav_key(cmd, self._last_typed)
+            self._navigated = key is not None
+            if key is not None and res.error is None:
+                self._nav_guard.record(key, self.clock.now())
+            self._last_typed = str(cmd.args.get("text", "")) if cmd.verb == "type" and res.error is None else None
             if res.error is None:
                 self._last_mutating_cmd, self._changes_at_mutation = cmd, changes0
                 self._seq_at_mutation = seq0
@@ -2151,6 +2182,8 @@ class Brain:
             changed = await self.ring.wait_change_after(
                 self._last_dispatch_t, self.cfg.app_response_timeout_s, client_t=self._last_dispatch_client_t
             )
+            if changed is not None and self._navigated:
+                await self._settle_still(changed)
             moved = self._moved_since_mutation(self._last_posted_client_t)
             if changed is None and not moved and self._last_mutating_cmd is not None:
                 cmd = self._last_mutating_cmd
@@ -2168,7 +2201,23 @@ class Brain:
                         "Verify the target position or try a different control."
                     )
             self._last_mutating_cmd = None
+        self._navigated = False
         return no_change
+
+    async def _settle_still(self, first) -> None:
+        """After a line that opened something: wait until no frame changes
+        for nav_settle_quiet_s, at most nav_settle_max_s after the first
+        change, so the next turn sees the page loaded, not loading."""
+        quiet = self.cfg.nav_settle_quiet_s
+        cap = self.cfg.nav_settle_max_s
+        start = self.clock.now()
+        last = first
+        while self.clock.now() - start < cap:
+            left = cap - (self.clock.now() - start)
+            nxt = await self.ring.wait_change_after(last.t, min(quiet, left))
+            if nxt is None:
+                return
+            last = nxt
 
     def _moved_since_mutation(self, client_t: float | None) -> bool:
         """The ring counted a changed frame since the last click or Return.

@@ -209,6 +209,13 @@ class Config:
     max_tokens: int = 600
     frames_per_turn: int = 1
     app_response_timeout_s: float = 1.5
+    # After a line that opens an app, a link, a tab or a window: wait until the
+    # screen has been still this long (capped at nav_settle_max_s) before
+    # planning again, so a page still loading is not opened a second time.
+    nav_settle_quiet_s: float = 0.4
+    nav_settle_max_s: float = 4.0
+    # The same opening again within this many seconds is refused once.
+    nav_repeat_window_s: float = 10.0
     coordinate_space: str = "auto"  # how the planner writes X Y: auto (per provider) | pixels | norm1000
 
     # safety
