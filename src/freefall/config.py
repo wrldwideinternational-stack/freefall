@@ -15,6 +15,7 @@ from __future__ import annotations
 import ipaddress
 import math
 import os
+import re
 import sys
 import tomllib
 from dataclasses import dataclass, field, fields
@@ -536,6 +537,25 @@ def _app_provider(cfg: Config, app: str, user_named: bool) -> None:
     cfg.provider = app
 
 
+# A parameter count written in a model name: "qwen3:4b", "llama3.2-3b", "gemma-2b-it".
+_SIZE = re.compile(r"(?<![\d.])(\d+(?:\.\d+)?)\s*b(?![a-z])", re.I)
+TINY_MODEL_B = 7.0
+
+
+def tiny_model_hint(provider: str) -> str | None:
+    """A warning when the planner model's name says it has fewer than 7B
+    parameters: such models often misread the screen and loop (they looked for
+    a "YouTube app" instead of opening the website)."""
+    sizes = [float(m) for m in _SIZE.findall(provider.rpartition(":")[2] or provider)]
+    if not sizes or max(sizes) >= TINY_MODEL_B:
+        return None
+    return (
+        f"warning: the planner model {provider} looks small (about {max(sizes):g}B parameters). "
+        "Small local models often misread the screen and repeat actions; for planning, "
+        "use a model of 7B+ (e.g. a larger Qwen or a cloud model) and keep the small one for speech."
+    )
+
+
 def load_config(
     path: str | Path | None = None,
     overrides: dict[str, Any] | None = None,
@@ -617,6 +637,8 @@ def load_config(
     from .safety.egress import keep_local
 
     cfg.kept_local = keep_local(cfg)
+    if hint := tiny_model_hint(cfg.provider):
+        print(hint, file=sys.stderr, flush=True)
     return cfg
 
 
