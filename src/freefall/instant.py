@@ -53,10 +53,21 @@ _TASKY = re.compile(
 )
 _ARTICLE = re.compile(r"^(a|an|the|my|some|this|that|new)\b", re.I)
 _OPEN_NAME = re.compile(r"^[\w .'&+~/-]+$")
-_POLITE = re.compile(r"^(?:please\s+|hey\s+freefall[,\s]+|freefall[,\s]+|can you\s+|could you\s+)+", re.I)
+_POLITE = re.compile(
+    r"^(?:please\s+|per\s+favore[,\s]+|hey\s+freefall[,\s]+|freefall[,\s]+|can you\s+|could you\s+)+", re.I
+)
 # For trailing words (also app, folder and key below), match only the last
 # separator and strip the rest. On a miss, \s+ retries at every space in a run.
-_PLEASE_SUFFIX = re.compile(r"\splease[.!]*$", re.I)
+# Open verbs in Italian and Spanish, and the articles that may follow them.
+_OPEN_VERBS = {"apri", "aprimi", "apra", "abre", "abrir", "ábreme", "abreme"}
+_OPEN_ARTICLES = re.compile(
+    r"^(?:l['’]\s*|(?:il|lo|la|i|gli|le|el|los|las|un|una|uno)\s+)?(?:(?:cartella|carpeta|app|applicazione|aplicación|aplicacion)\s+(?:di\s+|de\s+)?)?",
+    re.I,
+)
+_TASKY_IT_ES = re.compile(
+    r"\b(e|ed|poi|quindi|nel|nella|nei|sul|sulla|con|per|dove|che|y|luego|despu[eé]s|en|para|donde|que)\b|[,;:!?]", re.I
+)
+_PLEASE_SUFFIX = re.compile(r"\s(?:please|per\s+favore|por\s+favor)[.!]*$", re.I)
 _SCROLL = re.compile(
     r"^scroll\s+(up|down)(?:\s+(?:by\s+)?(\d{1,3})(?:\s+(?:times|notches|steps|lines))?|\s+(a\s+(?:little\s+)?bit|a\s+little|a\s+lot|more))?$",
     re.I,
@@ -274,6 +285,16 @@ def match(
         if not body or len(body) > MAX_TYPE_CHARS or "\n" in body or not body.isprintable():
             return None
         return Intent("type", text=body)
+
+    # Italian ("apri YouTube") and Spanish ("abre Safari") open verbs. Checked
+    # after the shortcut phrases, so "abre una nueva pestaña" stays a shortcut.
+    if verb in _OPEN_VERBS and rest:
+        if _TASKY_IT_ES.search(rest):
+            return None  # "apri il terminale e scrivi ciao" is a task for the model
+        verb = "open"
+        rest = _OPEN_ARTICLES.sub("", rest).strip()
+        if rest and not any(c.isspace() for c in rest) and (link := instant_link(rest)) and link.startswith("https://"):
+            return Intent("open", text=link)
 
     if verb == "open" and rest:
         name = re.sub(r"^(the|my)\s+", "", rest, flags=re.I).strip()

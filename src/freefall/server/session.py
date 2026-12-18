@@ -15,7 +15,7 @@ from io import BytesIO
 
 from PIL import Image
 
-from .. import draw, instant
+from .. import draw, forge_bridge, instant
 from ..app_notes import AppNotes
 from ..audio import local_speech
 from ..audio.local_speech import LocalSpeechError, is_local
@@ -1114,6 +1114,9 @@ class Session:
         # Instant commands ("scroll down", "next tab", ...) run without a model.
         # A task re-activated from the list or sent to a named provider is
         # always planned by the model.
+        # "di' a Forge di ..." / "tell Forge to ...": hand it to Forge's chat, no screen work.
+        if routine is None and key is None and provider is None and (forge := forge_bridge.match(text)):
+            return self.start_forge(text, forge, mode, user=user)
         if routine is None and key is None and provider is None:
             # Browser shortcuts need the app input goes to: the target, else
             # the app the client reports in front (None when it does not say).
@@ -1336,6 +1339,43 @@ class Session:
         self.current = t.id
         self.job = asyncio.create_task(self.run_instant(t, intent, decider))
         return self.describe(t)
+
+    def start_forge(self, text, req, mode=None, user=False):
+        """Send a request to Forge (src/freefall/forge_bridge.py) as a task of its own."""
+        self.mode = mode or self.mode
+        t = self.tasks.add(text, activate=True)
+        if user:
+            self.user_tasks.add(t.id)
+        if self.telemetry:
+            self.telemetry.event("task_start", task_id=t.id, mode=self.mode, instant="forge")
+        self.stopped.discard(t.id)
+        self.asked.discard(t.id)
+        self.current = t.id
+        self.job = asyncio.create_task(self.run_forge(t, req))
+        return self.describe(t)
+
+    async def run_forge(self, t, req):
+        """Wait for Forge's answer and say a short summary of it."""
+        try:
+            await self.label("Forge al lavoro")
+            await self.publish_tasks()
+            reply = await asyncio.to_thread(forge_bridge.send, req)
+            line = forge_bridge.summary(reply)
+            self.tasks.note("forge: " + line[:200], t.id)
+            await self.emit("say", text=line)
+        except forge_bridge.ForgeUnavailable as exc:
+            self.stopped.add(t.id)
+            self.tasks.note(str(exc), t.id)
+            await self.emit("error", code="forge", message=str(exc)[:300])
+        except asyncio.CancelledError:
+            await self._cancelled_job(t)
+            raise
+        except Exception as exc:
+            await self.task_crashed(t, exc)
+        self.tasks.done(t.id)
+        self.current = None
+        await self.publish_tasks()
+        await self.label("Listening")
 
     def pointer_px(self, frame):
         """The pointer sent with this request (push to talk), in `frame`
