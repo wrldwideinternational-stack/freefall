@@ -1288,6 +1288,15 @@ def cmd_run(args) -> int:
 
 
 # ---------------------------------------------------------------------- replay
+def cmd_debug_export(args) -> int:
+    from .debug_export import export
+
+    dest = export(Path(args.runs), Path(args.out) if args.out else None)
+    print(f"saved {dest}")
+    print("keys, tokens and passwords are redacted; typed text is left out of the timeline")
+    return 0
+
+
 def cmd_replay(args) -> int:
     from .brain import timing_table
     from .clock import ActionTiming
@@ -1519,6 +1528,13 @@ def build_parser() -> argparse.ArgumentParser:
     rp = sub.add_parser("replay", help="print a recorded run (JSONL) with its timing table")
     rp.add_argument("run", nargs="?", default="runs", help="run file or runs/ directory (latest)")
     rp.set_defaults(func=cmd_replay)
+
+    dbg = sub.add_parser("debug", help="debugging help: export a zip with the latest run, config and version")
+    dsub = dbg.add_subparsers(dest="debug_cmd", required=True)
+    dx = dsub.add_parser("export", help="save the latest run log, a timeline, config and version (secrets redacted)")
+    dx.add_argument("--runs", default="runs", help="run file or runs/ directory (latest)")
+    dx.add_argument("--out", default=None, help="folder for the zip (default: Downloads)")
+    dx.set_defaults(func=cmd_debug_export)
 
     b = sub.add_parser("bench", help="measure capture and provider latency, or Live mode vs the planner (bench live)")
     common(b)
