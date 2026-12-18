@@ -133,6 +133,8 @@ _MAC_OPEN_LINES = """- To open an app or a folder, or to switch to an app, write
 OPEN_COMMAND_LINE = (
     'open "https://example.com" or open "mailto:user@example.com" (draft only, never sends; encode spaces as %20)\n'
     'open "Name"               (open an app or folder, or switch to an app: open "Safari")\n'
+    '                          a website is never an app: open YouTube, Gmail, GitHub and other sites with\n'
+    '                          open "https://www.youtube.com" and never look for an app with that name\n'
     "copy X Y W H              (copy that part of the screenshot to the clipboard as a picture; paste it with press cmd+v)\n"
 )
 

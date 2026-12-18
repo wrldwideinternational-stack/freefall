@@ -14,6 +14,50 @@ REFUSED = "open_scheme_refused: use an HTTP or HTTPS link or a mailto draft"
 INVALID = "open_invalid_url: check the address and encode spaces as %20"
 
 
+# Websites people name without a domain. Only names that are almost always
+# opened in a browser: services with common desktop apps (Spotify, Slack,
+# WhatsApp, Discord, Notion) stay app names unless "web" is said.
+KNOWN_SITES = {
+    "youtube": "https://www.youtube.com",
+    "you tube": "https://www.youtube.com",
+    "youtube music": "https://music.youtube.com",
+    "gmail": "https://mail.google.com",
+    "google": "https://www.google.com",
+    "google drive": "https://drive.google.com",
+    "google docs": "https://docs.google.com",
+    "google sheets": "https://sheets.google.com",
+    "google maps": "https://maps.google.com",
+    "google calendar": "https://calendar.google.com",
+    "github": "https://github.com",
+    "x": "https://x.com",
+    "twitter": "https://x.com",
+    "chatgpt": "https://chatgpt.com",
+    "claude": "https://claude.ai",
+    "gemini": "https://gemini.google.com",
+    "reddit": "https://www.reddit.com",
+    "wikipedia": "https://www.wikipedia.org",
+    "instagram": "https://www.instagram.com",
+    "facebook": "https://www.facebook.com",
+    "linkedin": "https://www.linkedin.com",
+    "amazon": "https://www.amazon.com",
+    "netflix": "https://www.netflix.com",
+    "twitch": "https://www.twitch.tv",
+    "spotify web": "https://open.spotify.com",
+    "whatsapp web": "https://web.whatsapp.com",
+    "telegram web": "https://web.telegram.org",
+    "slack web": "https://app.slack.com",
+    "notion web": "https://www.notion.so",
+    "discord web": "https://discord.com/app",
+}
+
+
+def known_site(name: str) -> str | None:
+    """The https address of a well-known website named without its domain."""
+    key = " ".join(name.lower().replace("\u2019", "'").split()).rstrip(" .!")
+    key = key.removesuffix(" website").removesuffix(" site").removesuffix(" sito")
+    return KNOWN_SITES.get(key)
+
+
 def instant_link(name: str) -> str | None:
     """Recognize explicit schemes even when invalid, so the planner never retries them.
 

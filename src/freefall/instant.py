@@ -37,7 +37,7 @@ from .act.keys import parse_combo
 from .platforms import resolve_platform
 from .commands import MAX_TYPE_CHARS, quote
 from .commands import MAX_OPEN_CHARS as MAX_LINK_CHARS
-from .open_links import instant_link, link_error
+from .open_links import instant_link, known_site, link_error
 
 REPEAT_WINDOW_S = 15.0
 NOTCH_PX = 120  # one scroll notch: 3 lines of 40 px in screenshot space
@@ -277,6 +277,12 @@ def match(
 
     if verb == "open" and rest:
         name = re.sub(r"^(the|my)\s+", "", rest, flags=re.I).strip()
+        # A well-known website named without its domain ("open youtube") is a
+        # website, not an app: small local models otherwise look for a
+        # "YouTube app", fail and give up. "open the youtube app" still asks
+        # for an app, because the suffix is kept in that case.
+        if not re.search(r"\s(app|application)$", rest, re.I) and (site := known_site(name)):
+            return Intent("open", text=site)
         name = re.sub(r"\s(app|application)$", "", name, flags=re.I).strip()
         name = re.sub(r"\sfolder$", "", name, flags=re.I).strip()
         if (
