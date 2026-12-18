@@ -4,12 +4,8 @@
 # codeql-rust, codeql-swift, codeql-actions.
 name: CodeQL
 
+# Private mirror: run only on demand, to save Actions minutes.
 on:
-  push:
-    branches: [main]
-  pull_request:
-  schedule:
-    - cron: "17 4 * * 1"
   workflow_dispatch:
 
 permissions:

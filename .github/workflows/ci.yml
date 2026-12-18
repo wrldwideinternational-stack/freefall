@@ -5,10 +5,8 @@
 # Read-only token, no secrets, no pull_request_target, actions pinned by commit.
 name: CI
 
+# Private mirror: run only on demand, to save Actions minutes.
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
 
 permissions:
