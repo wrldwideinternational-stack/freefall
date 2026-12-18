@@ -1351,7 +1351,9 @@ class Brain:
             self._log("repeat_skipped", line=cmd.raw)
             self._finish_timing(timing)
             return
-        if (key := nav_key(cmd, self._last_typed)) and (ago := self._nav_guard.check(key, self.clock.now())) is not None:
+        if (key := nav_key(cmd, self._last_typed)) and (
+            ago := self._nav_guard.check(key, self.clock.now())
+        ) is not None:
             self._not_run(cmd)
             if assessment is not None:
                 assessment.cancel()
